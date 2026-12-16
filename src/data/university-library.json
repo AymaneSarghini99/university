@@ -1960,6 +1960,20 @@
     "logo_url": "https://www.sallam.ma/universities/nankai-university/logo.png"
   },
   {
+    "slug": "nantong-university",
+    "name": "Nantong University",
+    "abbreviation": "NTU",
+    "city": "Nantong",
+    "province": "Jiangsu",
+    "country": "China",
+    "website": "https://www.ntu.edu.cn",
+    "chinese_name": "南通大学",
+    "university_type": "Regular",
+    "rank": 56,
+    "description_short": "Jiangsu public university with a historic 1912 medical school, English-taught MBBS at CNY 26,000/year, and a Spring Foundation Program for international students.",
+    "logo_url": "https://www.sallam.ma/universities/nantong-university/logo.png"
+  },
+  {
     "slug": "ningbo-university",
     "name": "Ningbo University",
     "abbreviation": "NBU",
