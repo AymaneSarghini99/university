@@ -131,6 +131,8 @@ export interface OpsOffer {
   intake: string;
   academic_year: string | null;
   tuition: number | null;
+  /** What the tuition amount covers (migration 128). Missing before it runs. */
+  tuition_period?: TuitionPeriod | null;
   currency: string | null;
   scholarship_type: string | null;
   scholarship_notes: string | null;
@@ -189,6 +191,7 @@ export interface OfferSnapshot {
   intake: string;
   academic_year: string | null;
   tuition: number | null;
+  tuition_period?: TuitionPeriod | null;
   currency: string | null;
   scholarship_type: string | null;
   scholarship_notes: string | null;
@@ -231,7 +234,35 @@ export interface OpsActivityItem {
 
 export type RichProgram = OpsProgram & {
   university: OpsUniversity | null;
+  /** Intakes with their tuition and deadline (stored as ops_offers rows). */
+  offers?: OpsOffer[];
 };
+
+export type TuitionPeriod = "year" | "semester" | "month" | "total";
+
+export const TUITION_PERIOD_OPTIONS: { value: TuitionPeriod; label: string; short: string }[] = [
+  { value: "year", label: "Per year", short: "/year" },
+  { value: "semester", label: "Per semester", short: "/semester" },
+  { value: "month", label: "Per month", short: "/month" },
+  { value: "total", label: "Whole programme", short: " total" },
+];
+
+/** "6,000 CNY/semester", or null when no tuition is set. */
+export function formatTuitionAmount(
+  tuition: number | null | undefined,
+  currency?: string | null,
+  period?: TuitionPeriod | string | null,
+): string | null {
+  if (tuition == null || !(tuition > 0)) return null;
+  const unit =
+    TUITION_PERIOD_OPTIONS.find((o) => o.value === (period ?? "year"))?.short ?? "/year";
+  return `${tuition.toLocaleString("en-US")} ${currency || "CNY"}${unit}`;
+}
+
+/** Fee is confirmed once someone has checked it (last_verified_at set). */
+export function isFeeConfirmed(offer: Pick<OpsOffer, "last_verified_at">): boolean {
+  return Boolean(offer.last_verified_at);
+}
 
 export const OPERATIONAL_STATUSES: OperationalStatus[] = [
   "research",

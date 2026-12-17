@@ -9,9 +9,29 @@ import { formatLocation } from "@/components/ops/VerificationBlock";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { universityDisplayName } from "@/lib/universityName";
+import { formatIntakeLabel } from "@/lib/operatingCycle";
+import { formatTuitionAmount, isFeeConfirmed, type RichProgram } from "@/types/ops";
 
 function cell(value: string | null | undefined) {
   return value?.trim() ? value : "—";
+}
+
+/** One line per intake: "March · 6,000 CNY/semester · fee to confirm". */
+function IntakeLines({ program }: { program: RichProgram }) {
+  const offers = program.offers ?? [];
+  if (offers.length === 0) return <span className="text-amber-700">Not set</span>;
+  return (
+    <div className="space-y-0.5">
+      {offers.map((o) => (
+        <p key={o.id} className="whitespace-nowrap">
+          <span className="text-foreground">{formatIntakeLabel(o.intake)}</span>
+          {" · "}
+          {formatTuitionAmount(o.tuition, o.currency, o.tuition_period) ?? "tuition not set"}
+          {!isFeeConfirmed(o) ? <span className="text-amber-700"> · fee to confirm</span> : null}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 export default function OpsProgramsPage() {
@@ -61,6 +81,7 @@ export default function OpsProgramsPage() {
                   <th className="px-4 py-3 font-medium">Degree</th>
                   <th className="px-4 py-3 font-medium">Language</th>
                   <th className="px-4 py-3 font-medium">Duration</th>
+                  <th className="px-4 py-3 font-medium">Intake & tuition</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium text-right"> </th>
                 </tr>
@@ -97,6 +118,9 @@ export default function OpsProgramsPage() {
                       {cell(p.teaching_language)}
                     </td>
                     <td className="px-4 py-3.5 text-muted-foreground">{cell(p.duration)}</td>
+                    <td className="px-4 py-3.5 text-xs text-muted-foreground">
+                      <IntakeLines program={p} />
+                    </td>
                     <td className="px-4 py-3.5">
                       <OpsStatusPill
                         label={p.active ? "Active" : "Inactive"}
@@ -152,6 +176,9 @@ export default function OpsProgramsPage() {
                     <dd className="mt-0.5 font-medium">{cell(p.duration)}</dd>
                   </div>
                 </dl>
+                <div className="mt-3 text-xs text-muted-foreground">
+                  <IntakeLines program={p} />
+                </div>
               </Link>
             ))}
           </div>

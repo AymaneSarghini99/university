@@ -13,6 +13,7 @@ import type {
   RichProgram,
   RichUniversity,
   OFFER_LABELS,
+  TuitionPeriod,
 } from "@/types/ops";
 import { orFilterSafe } from "@/lib/universityName";
 
@@ -379,6 +380,89 @@ export async function updateOffer(id: string, patch: Partial<OpsOffer>): Promise
   if (error) throw error;
 }
 
+/** True when the database has not had migration 128 (tuition_period) yet. */
+function isMissingTuitionPeriodColumn(error: { message?: string; code?: string } | null): boolean {
+  return Boolean(error && (error.message ?? "").includes("tuition_period"));
+}
+
+export type ProgramIntakeInput = {
+  intake: string;
+  tuition: number | null;
+  tuition_period: TuitionPeriod;
+  deadline: string | null;
+  scholarship_type: string | null;
+  scholarship_notes: string | null;
+  info_source: string | null;
+  source_url: string | null;
+  /** Ticked "Fee confirmed": records who checked it and when. */
+  fee_confirmed: boolean;
+  /** Programme active → intake can be offered to students. */
+  program_active: boolean;
+};
+
+/**
+ * Programs own their tuition and dates. Each intake is stored as one ops_offers
+ * row behind the scenes, so student offer links and plans keep working.
+ * Returns whether the tuition unit could be saved (false before migration 128).
+ */
+export async function saveProgramIntake(
+  program: Pick<OpsProgram, "id" | "university_id">,
+  existing: OpsOffer | null,
+  input: ProgramIntakeInput,
+  userId: string | null,
+): Promise<{ periodSaved: boolean }> {
+  const wasConfirmed = Boolean(existing?.last_verified_at);
+  const row: Record<string, unknown> = {
+    intake: input.intake,
+    tuition: input.tuition,
+    currency: existing?.currency ?? "CNY",
+    tuition_period: input.tuition_period,
+    deadline: input.deadline,
+    scholarship_type: input.scholarship_type,
+    scholarship_notes: input.scholarship_notes,
+    info_source: input.info_source,
+    source_url: input.source_url,
+    status: input.program_active ? "active" : "closed",
+    last_verified_at: input.fee_confirmed
+      ? wasConfirmed
+        ? existing?.last_verified_at
+        : new Date().toISOString()
+      : null,
+    verified_by: input.fee_confirmed
+      ? wasConfirmed
+        ? existing?.verified_by ?? null
+        : userId
+      : null,
+  };
+
+  const write = (payload: Record<string, unknown>) =>
+    existing
+      ? supabase.from("ops_offers").update(payload).eq("id", existing.id)
+      : supabase
+          .from("ops_offers")
+          .insert({ ...payload, program_id: program.id, university_id: program.university_id });
+
+  let { error } = await write(row);
+  if (isMissingTuitionPeriodColumn(error)) {
+    const { tuition_period: _period, ...withoutPeriod } = row;
+    ({ error } = await write(withoutPeriod));
+    if (error) throw error;
+    return { periodSaved: false };
+  }
+  if (error) throw error;
+  return { periodSaved: true };
+}
+
+/** Keep a programme's intakes in step with its Active / Inactive switch. */
+export async function setProgramIntakesActive(programId: string, active: boolean): Promise<void> {
+  const { error } = await supabase
+    .from("ops_offers")
+    .update({ status: active ? "active" : "closed" })
+    .eq("program_id", programId)
+    .in("status", active ? ["closed"] : ["active", "potential", "verifying"]);
+  if (error) throw error;
+}
+
 export async function deleteOffer(id: string): Promise<void> {
   const { error } = await supabase.from("ops_offers").delete().eq("id", id);
   if (error) throw error;
@@ -447,7 +531,8 @@ export async function fetchDashboardStats(): Promise<OpsDashboardStats> {
     supabase
       .from("ops_offers")
       .select("id", { count: "exact", head: true })
-      .eq("status", "verifying"),
+      .eq("status", "active")
+      .is("last_verified_at", null),
     supabase
       .from("ops_offers")
       .select("id", { count: "exact", head: true })
@@ -481,13 +566,16 @@ export async function fetchDashboardStats(): Promise<OpsDashboardStats> {
 export async function fetchAllPrograms(search?: string): Promise<RichProgram[]> {
   const { data, error } = await supabase
     .from("ops_programs")
-    .select("*, university:ops_universities(*)")
+    .select("*, university:ops_universities(*), offers:ops_offers(*)")
     .order("name");
   if (error) throw error;
 
   let rows = (data ?? []).map((row) => ({
     ...(row as OpsProgram),
     university: (row.university as OpsUniversity) ?? null,
+    offers: ((row.offers as OpsOffer[] | null) ?? []).sort((a, b) =>
+      a.intake.localeCompare(b.intake),
+    ),
   }));
 
   if (search?.trim()) {
@@ -575,27 +663,4 @@ export async function fetchRecentActivity(): Promise<OpsActivityItem[]> {
   return items
     .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
     .slice(0, 8);
-}
-
-export async function verifyOffer(
-  id: string,
-  input: {
-    infoSource: string;
-    sourceUrl?: string | null;
-    verifiedBy?: string | null;
-    verificationNotes?: string | null;
-  },
-): Promise<void> {
-  const { error } = await supabase
-    .from("ops_offers")
-    .update({
-      status: "active",
-      info_source: input.infoSource.trim(),
-      source_url: input.sourceUrl?.trim() || null,
-      verified_by: input.verifiedBy ?? null,
-      verification_notes: input.verificationNotes?.trim() || null,
-      last_verified_at: new Date().toISOString(),
-    })
-    .eq("id", id);
-  if (error) throw error;
 }

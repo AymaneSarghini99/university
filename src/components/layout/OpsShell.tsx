@@ -9,7 +9,6 @@ import {
   LayoutDashboard,
   LogOut,
   Plus,
-  Tag,
 } from "lucide-react";
 import { useAuthContext } from "@/context/AuthContext";
 import { OpsGlobalSearch } from "@/components/ops/OpsGlobalSearch";
@@ -27,7 +26,6 @@ const universitiesPath = "/ops/universities";
 
 const catalogSubNavItems = [
   { to: "/ops/programs", label: "Programs", icon: GraduationCap },
-  { to: "/ops/offers", label: "Offers", icon: Tag },
 ];
 
 const catalogPaths = [universitiesPath, ...catalogSubNavItems.map((item) => item.to)];
@@ -182,7 +180,7 @@ export function OpsShell() {
                     </NavLink>
                     <button
                       type="button"
-                      aria-label={catalogOpen ? "Collapse programs and offers" : "Expand programs and offers"}
+                      aria-label={catalogOpen ? "Collapse programs" : "Expand programs"}
                       onClick={() => setCatalogOpen((open) => !open)}
                       className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-black/[0.04] hover:text-foreground"
                     >
@@ -304,7 +302,7 @@ export function OpsShell() {
                   </NavLink>
                   <button
                     type="button"
-                    aria-label={catalogOpen ? "Hide programs and offers" : "Show programs and offers"}
+                    aria-label={catalogOpen ? "Hide programs" : "Show programs"}
                     onClick={() => setCatalogOpen((open) => !open)}
                     className={cn(
                       "flex h-7 w-7 items-center justify-center rounded-full transition-all",

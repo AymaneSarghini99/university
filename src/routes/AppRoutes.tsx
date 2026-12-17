@@ -14,7 +14,6 @@ import OpsTodayPage from "@/pages/ops/OpsTodayPage";
 import OpsLibraryPage from "@/pages/ops/OpsLibraryPage";
 import OpsUniversitiesPage from "@/pages/ops/OpsUniversitiesPage";
 import OpsUniversityDetailPage from "@/pages/ops/OpsUniversityDetailPage";
-import OpsOffersPage from "@/pages/ops/OpsOffersPage";
 import OpsProgramsPage from "@/pages/ops/OpsProgramsPage";
 
 function HomeRedirect() {
@@ -62,7 +61,7 @@ export function AppRoutes() {
         <Route path="library" element={<OpsLibraryPage />} />
         <Route path="universities" element={<OpsUniversitiesPage />} />
         <Route path="universities/:id" element={<OpsUniversityDetailPage />} />
-        <Route path="offers" element={<OpsOffersPage />} />
+        <Route path="offers" element={<Navigate to="/ops/programs" replace />} />
         <Route path="programs" element={<OpsProgramsPage />} />
       </Route>
 

@@ -2,9 +2,8 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { UniversityLogo } from "@/components/ops/UniversityLogo";
 import { OpsDialog } from "@/components/ops/OpsTabs";
-import { OfferStatusBadge, OpsStatusPill } from "@/components/ops/OpsStatusBadge";
-import { VerificationBlock, formatIntake, formatLocation } from "@/components/ops/VerificationBlock";
-import type { OfferStatus } from "@/types/ops";
+import { OpsStatusPill } from "@/components/ops/OpsStatusBadge";
+import { formatLocation } from "@/components/ops/VerificationBlock";
 import type { LibrarySearchHit } from "@/types/library";
 import { cn } from "@/lib/utils";
 import { universityDisplayName } from "@/lib/universityName";
@@ -113,113 +112,6 @@ export function LibraryUniversityCard({
   );
 }
 
-export function OpsOfferCard({
-  universityName,
-  universityId,
-  programName,
-  intake,
-  status,
-  tuition,
-  currency,
-  scholarship,
-  scholarshipNotes,
-  deadline,
-  infoSource,
-  lastVerifiedAt,
-  sourceUrl,
-  actions,
-}: {
-  universityName?: string;
-  universityId?: string;
-  programName?: string;
-  intake: string;
-  status: OfferStatus;
-  tuition?: number | null;
-  currency?: string | null;
-  scholarship?: string | null;
-  scholarshipNotes?: string | null;
-  deadline?: string | null;
-  infoSource?: string | null;
-  lastVerifiedAt?: string | null;
-  sourceUrl?: string | null;
-  actions?: React.ReactNode;
-}) {
-  return (
-    <article className="rounded-2xl border border-black/[0.06] bg-white p-5 shadow-sm transition hover:shadow-card">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-muted-foreground">{formatIntake(intake)}</p>
-          {universityId && universityName ? (
-            <Link
-              to={`/ops/universities/${universityId}`}
-              className="mt-0.5 block text-base font-semibold text-foreground hover:text-brand"
-            >
-              {universityName}
-            </Link>
-          ) : null}
-          <p className="mt-0.5 text-sm text-muted-foreground">{programName}</p>
-        </div>
-        <OfferStatusBadge status={status} />
-      </div>
-
-      {(status !== "active" || !lastVerifiedAt) && (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Not usable in student plans or University Offers yet —{" "}
-          {status !== "active" && !lastVerifiedAt
-            ? "set it to Active and mark it verified."
-            : status !== "active"
-              ? "set it to Active."
-              : "mark it verified."}
-        </p>
-      )}
-
-      <div className="mt-4">
-        <VerificationBlock
-          compact
-          valueLabel="Tuition"
-          value={
-            tuition != null
-              ? `¥${Number(tuition).toLocaleString()} ${currency ?? "CNY"}`
-              : "TBD"
-          }
-          infoSource={infoSource}
-          lastVerifiedAt={lastVerifiedAt}
-          sourceUrl={sourceUrl}
-        />
-      </div>
-
-      {(scholarship || scholarshipNotes || deadline) && (
-        <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
-          {scholarship ? (
-            <div className={scholarshipNotes ? "sm:col-span-2" : undefined}>
-              <dt className="font-medium text-muted-foreground">Scholarship</dt>
-              <dd className="mt-0.5 text-foreground">{scholarship}</dd>
-              {scholarshipNotes ? (
-                <dd className="mt-1 text-muted-foreground">{scholarshipNotes}</dd>
-              ) : null}
-            </div>
-          ) : scholarshipNotes ? (
-            <div className="sm:col-span-2">
-              <dt className="font-medium text-muted-foreground">Scholarship notes</dt>
-              <dd className="mt-0.5 text-muted-foreground">{scholarshipNotes}</dd>
-            </div>
-          ) : null}
-          {deadline ? (
-            <div>
-              <dt className="font-medium text-muted-foreground">Deadline</dt>
-              <dd className="mt-0.5 text-foreground">{deadline}</dd>
-            </div>
-          ) : null}
-        </dl>
-      )}
-
-      {actions ? (
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-black/[0.04] pt-4">{actions}</div>
-      ) : null}
-    </article>
-  );
-}
-
 export function OpsProgramCard({
   name,
   degreeType,
@@ -229,6 +121,7 @@ export function OpsProgramCard({
   to,
   actions,
   inactive,
+  children,
 }: {
   name: string;
   degreeType?: string | null;
@@ -238,6 +131,8 @@ export function OpsProgramCard({
   to?: string;
   actions?: React.ReactNode;
   inactive?: boolean;
+  /** Intakes with tuition and deadline, shown under the programme details. */
+  children?: React.ReactNode;
 }) {
   const inner = (
     <div
@@ -251,6 +146,7 @@ export function OpsProgramCard({
         {[duration, intakeHint, degreeType, language].filter(Boolean).join(" · ") ||
           "Details pending"}
       </p>
+      {children ? <div className="mt-3 space-y-1.5">{children}</div> : null}
       {inactive ? (
         <p className="mt-2 text-xs font-medium text-muted-foreground">Inactive</p>
       ) : null}

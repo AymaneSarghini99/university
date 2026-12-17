@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import {
   createContact,
-  createOffer,
   createProgram,
   BLANK_UNIVERSITY_NAME,
   deleteContact,
@@ -29,23 +28,20 @@ import {
   fetchOffers,
   fetchOpsUniversity,
   fetchPrograms,
+  saveProgramIntake,
+  setProgramIntakesActive,
   updateContact,
-  updateOffer,
   updateOpsUniversity,
   updateProgram,
   upsertPartnership,
-  verifyOffer,
 } from "@/services/opsService";
 import {
-  OFFER_LABELS,
-  OFFER_STATUSES,
   OPERATIONAL_LABELS,
   OPERATIONAL_STATUSES,
   RELATIONSHIP_LABELS,
   RELATIONSHIP_STATUSES,
   CSCA_REQUIREMENT_OPTIONS,
   UNDER_18_OPTIONS,
-  type OfferStatus,
   type OperationalStatus,
   type OpsUniversity,
   type OpsProgram,
@@ -61,6 +57,10 @@ import {
   PROGRAM_DURATION_PRESETS,
   PROGRAM_TEACHING_LANGUAGES,
   SCHOLARSHIP_TYPE_OPTIONS,
+  TUITION_PERIOD_OPTIONS,
+  type TuitionPeriod,
+  formatTuitionAmount,
+  isFeeConfirmed,
   programDurationToForm,
   programMajorCategory,
   resolveProgramDuration,
@@ -70,8 +70,7 @@ import {
   OperationalStatusBadge,
   RelationshipStatusBadge,
 } from "@/components/ops/OpsStatusBadge";
-import { OpsProgramCard, OpsOfferCard } from "@/components/ops/OpsCards";
-import { VerifyOfferDialog } from "@/components/ops/VerifyOfferDialog";
+import { OpsProgramCard } from "@/components/ops/OpsCards";
 import { OpsDialog, OpsTabs } from "@/components/ops/OpsTabs";
 import { OpsEmptyState, OpsInlineText, OpsSection } from "@/components/ops/OpsPage";
 import { OpsLoading, OpsPanel, OpsPanelBody, OpsPanelHeader } from "@/components/ops/OpsLayout";
@@ -95,7 +94,6 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "requirements", label: "Requirements" },
   { id: "programs", label: "Programs" },
-  { id: "offers", label: "Offers" },
   { id: "contacts", label: "Contacts" },
   { id: "partnership", label: "Partnership" },
 ];
@@ -114,8 +112,8 @@ export default function OpsUniversityDetailPage() {
   const [tab, setTab] = useState("overview");
   const [programOpen, setProgramOpen] = useState(false);
   const [editingProgram, setEditingProgram] = useState<OpsProgram | null>(null);
-  const [offerOpen, setOfferOpen] = useState(false);
-  const [editingOffer, setEditingOffer] = useState<OpsOffer | null>(null);
+  /** Intake being edited inside the programme dialog (null = new intake). */
+  const [editingIntake, setEditingIntake] = useState<OpsOffer | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [deleteOfferId, setDeleteOfferId] = useState<string | null>(null);
@@ -166,14 +164,15 @@ export default function OpsUniversityDetailPage() {
   const [programDurationCustom, setProgramDurationCustom] = useState("");
   const [programNotes, setProgramNotes] = useState("");
   const [programActive, setProgramActive] = useState(true);
-  const [offerProgramId, setOfferProgramId] = useState("");
-  const [intake, setIntake] = useState(CURRENT_PRIMARY_INTAKE);
-  const [tuition, setTuition] = useState("10000");
+  const [intake, setIntake] = useState<string>(CURRENT_PRIMARY_INTAKE);
+  const [tuition, setTuition] = useState("");
+  const [tuitionPeriod, setTuitionPeriod] = useState<TuitionPeriod>("year");
   const [scholarshipType, setScholarshipType] = useState("");
   const [scholarshipNotes, setScholarshipNotes] = useState("");
   const [offerDeadline, setOfferDeadline] = useState("");
-  const [offerStatus, setOfferStatus] = useState<OfferStatus>("potential");
   const [infoSource, setInfoSource] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [feeConfirmed, setFeeConfirmed] = useState(false);
   const [contactName, setContactName] = useState("");
   const [contactPosition, setContactPosition] = useState("");
   const [contactWechat, setContactWechat] = useState("");
@@ -181,8 +180,6 @@ export default function OpsUniversityDetailPage() {
   const [contactPhone, setContactPhone] = useState("");
   const [contactNotes, setContactNotes] = useState("");
   const [contactStatus, setContactStatus] = useState<ContactStatus>("active");
-  const [verifyOfferId, setVerifyOfferId] = useState<string | null>(null);
-  const [verifyOfferLabel, setVerifyOfferLabel] = useState("");
   const [logoOpen, setLogoOpen] = useState(false);
 
   const operationalStatusMutation = useMutation({
@@ -270,9 +267,39 @@ export default function OpsUniversityDetailPage() {
     },
   });
 
+  const intakeInput = () => ({
+    intake,
+    tuition: Number(tuition.replace(/[^0-9.]/g, "")) || null,
+    tuition_period: tuitionPeriod,
+    deadline: offerDeadline.trim() || null,
+    scholarship_type: scholarshipType.trim() || null,
+    scholarship_notes: scholarshipNotes.trim() || null,
+    info_source: infoSource.trim() || null,
+    source_url: sourceUrl.trim() || null,
+    fee_confirmed: feeConfirmed,
+    program_active: programActive,
+  });
+
+  const afterProgramSave = (periodSaved: boolean, title: string) => {
+    toast(
+      periodSaved
+        ? { title }
+        : {
+            title,
+            description:
+              "Tuition unit not saved yet: run migration 128_offer_tuition_period.sql in Supabase.",
+          },
+    );
+    closeProgramDialog();
+    qc.invalidateQueries({ queryKey: ["ops-programs", id] });
+    qc.invalidateQueries({ queryKey: ["ops-offers", id] });
+    qc.invalidateQueries({ queryKey: ["ops-programs-all"] });
+    qc.invalidateQueries({ queryKey: ["ops-dashboard"] });
+  };
+
   const programMutation = useMutation({
-    mutationFn: () =>
-      createProgram({
+    mutationFn: async () => {
+      const program = await createProgram({
         university_id: id,
         name: programName,
         degree_type: degreeType,
@@ -281,62 +308,11 @@ export default function OpsUniversityDetailPage() {
         duration: resolveProgramDuration(programDurationPreset, programDurationCustom),
         notes: programNotes.trim() || null,
         active: programActive,
-      }),
-    onSuccess: () => {
-      toast({ title: "Added" });
-      closeProgramDialog();
-      qc.invalidateQueries({ queryKey: ["ops-programs", id] });
-    },
-    onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
-
-  const offerMutation = useMutation({
-    mutationFn: () =>
-      createOffer({
-        university_id: id,
-        program_id: offerProgramId,
-        intake,
-        tuition: Number(tuition) || null,
-        currency: "CNY",
-        scholarship_type: scholarshipType.trim() || null,
-        scholarship_notes: scholarshipNotes.trim() || null,
-        deadline: offerDeadline.trim() || null,
-        status: offerStatus,
-        info_source: infoSource || null,
-        last_verified_at: offerStatus === "active" ? new Date().toISOString() : null,
-        verified_by: offerStatus === "active" ? user?.id ?? null : null,
-      }),
-    onSuccess: () => {
-      toast({ title: "Added" });
-      closeOfferDialog();
-      qc.invalidateQueries({ queryKey: ["ops-offers", id] });
-      qc.invalidateQueries({ queryKey: ["ops-dashboard"] });
-    },
-    onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
-
-  const updateOfferMutation = useMutation({
-    mutationFn: () => {
-      if (!editingOffer) throw new Error("No offer selected");
-      return updateOffer(editingOffer.id, {
-        intake,
-        tuition: Number(tuition) || null,
-        scholarship_type: scholarshipType.trim() || null,
-        scholarship_notes: scholarshipNotes.trim() || null,
-        deadline: offerDeadline.trim() || null,
-        status: offerStatus,
-        info_source: infoSource.trim() || null,
       });
+      return saveProgramIntake(program, null, intakeInput(), user?.id ?? null);
     },
-    onSuccess: () => {
-      toast({ title: "Offer updated" });
-      closeOfferDialog();
-      qc.invalidateQueries({ queryKey: ["ops-offers", id] });
-      qc.invalidateQueries({ queryKey: ["ops-offers-list"] });
-      qc.invalidateQueries({ queryKey: ["ops-dashboard"] });
-    },
-    onError: (e: Error) =>
-      toast({ title: "Could not save offer", description: e.message, variant: "destructive" }),
+    onSuccess: ({ periodSaved }) => afterProgramSave(periodSaved, "Program added"),
+    onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
 
   const contactMutation = useMutation({
@@ -426,22 +402,18 @@ export default function OpsUniversityDetailPage() {
     resetContactForm();
   };
 
-  const verifyMutation = useMutation({
-    mutationFn: (input: { offerId: string; infoSource: string; sourceUrl: string; verificationNotes: string }) =>
-      verifyOffer(input.offerId, {
-        infoSource: input.infoSource,
-        sourceUrl: input.sourceUrl || null,
-        verifiedBy: user?.id ?? null,
-        verificationNotes: input.verificationNotes || null,
-      }),
-    onSuccess: () => {
-      toast({ title: "Offer verified & active" });
-      setVerifyOfferId(null);
-      qc.invalidateQueries({ queryKey: ["ops-offers", id] });
-      qc.invalidateQueries({ queryKey: ["ops-dashboard"] });
-    },
-    onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
+  const resetIntakeForm = (offer: OpsOffer | null) => {
+    setEditingIntake(offer);
+    setIntake(offer?.intake ?? CURRENT_PRIMARY_INTAKE);
+    setTuition(offer?.tuition != null ? String(offer.tuition) : "");
+    setTuitionPeriod((offer?.tuition_period as TuitionPeriod | null | undefined) ?? "year");
+    setOfferDeadline(offer?.deadline ?? "");
+    setScholarshipType(offer?.scholarship_type ?? "");
+    setScholarshipNotes(offer?.scholarship_notes ?? "");
+    setInfoSource(offer?.info_source ?? "");
+    setSourceUrl(offer?.source_url ?? "");
+    setFeeConfirmed(offer ? isFeeConfirmed(offer) : false);
+  };
 
   const resetProgramForm = () => {
     setProgramName("");
@@ -452,14 +424,17 @@ export default function OpsUniversityDetailPage() {
     setProgramNotes("");
     setProgramActive(true);
     setEditingProgram(null);
+    resetIntakeForm(null);
   };
 
   const openAddProgram = () => {
     resetProgramForm();
+    setTab("programs");
     setProgramOpen(true);
   };
 
-  const openEditProgram = (program: OpsProgram) => {
+  /** Edit a programme and one of its intakes (the first one unless given). */
+  const openEditProgram = (program: OpsProgram, intakeOffer?: OpsOffer | null) => {
     setEditingProgram(program);
     setProgramName(program.name);
     const normalizedDegree =
@@ -471,6 +446,9 @@ export default function OpsUniversityDetailPage() {
     setProgramDurationCustom(durationForm.custom);
     setProgramNotes(program.notes ?? "");
     setProgramActive(program.active);
+    resetIntakeForm(
+      intakeOffer === undefined ? (intakesByProgram.get(program.id) ?? [])[0] ?? null : intakeOffer,
+    );
     setProgramOpen(true);
   };
 
@@ -479,54 +457,19 @@ export default function OpsUniversityDetailPage() {
     resetProgramForm();
   };
 
-  const resetOfferForm = () => {
-    setOfferProgramId("");
-    setIntake(CURRENT_PRIMARY_INTAKE);
-    setTuition("10000");
-    setScholarshipType("");
-    setScholarshipNotes("");
-    setOfferDeadline("");
-    setOfferStatus("potential");
-    setInfoSource("");
-    setEditingOffer(null);
-  };
-
-  const openAddOffer = () => {
-    resetOfferForm();
-    setTab("offers");
-    setOfferOpen(true);
-  };
-
-  const openEditOffer = (offer: OpsOffer & { program?: OpsProgram | null }) => {
-    setEditingOffer(offer);
-    setOfferProgramId(offer.program_id);
-    setIntake(offer.intake);
-    setTuition(offer.tuition != null ? String(offer.tuition) : "");
-    setScholarshipType(offer.scholarship_type ?? "");
-    setScholarshipNotes(offer.scholarship_notes ?? "");
-    setOfferDeadline(offer.deadline ?? "");
-    setOfferStatus(offer.status);
-    setInfoSource(offer.info_source ?? "");
-    setOfferOpen(true);
-  };
-
-  const closeOfferDialog = () => {
-    setOfferOpen(false);
-    resetOfferForm();
-  };
-
   const deleteOfferMutation = useMutation({
     mutationFn: (offerId: string) => deleteOffer(offerId),
     onSuccess: () => {
-      toast({ title: "Offer deleted" });
+      toast({ title: "Intake removed" });
       setDeleteOfferId(null);
+      closeProgramDialog();
       qc.invalidateQueries({ queryKey: ["ops-offers", id] });
       qc.invalidateQueries({ queryKey: ["ops-offers"] });
       qc.invalidateQueries({ queryKey: ["ops-offers-list"] });
       qc.invalidateQueries({ queryKey: ["ops-dashboard"] });
     },
     onError: (e: Error) =>
-      toast({ title: "Could not delete offer", description: e.message, variant: "destructive" }),
+      toast({ title: "Could not remove intake", description: e.message, variant: "destructive" }),
   });
 
   const deleteProgramMutation = useMutation({
@@ -546,9 +489,9 @@ export default function OpsUniversityDetailPage() {
   });
 
   const updateProgramMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!editingProgram) throw new Error("No program selected");
-      return updateProgram(editingProgram.id, {
+      await updateProgram(editingProgram.id, {
         name: programName.trim(),
         degree_type: degreeType,
         teaching_language: language,
@@ -557,21 +500,26 @@ export default function OpsUniversityDetailPage() {
         notes: programNotes.trim() || null,
         active: programActive,
       });
+      if (programActive !== editingProgram.active) {
+        await setProgramIntakesActive(editingProgram.id, programActive);
+      }
+      return saveProgramIntake(editingProgram, editingIntake, intakeInput(), user?.id ?? null);
     },
-    onSuccess: () => {
-      toast({ title: "Program updated" });
-      closeProgramDialog();
-      qc.invalidateQueries({ queryKey: ["ops-programs", id] });
-      qc.invalidateQueries({ queryKey: ["ops-offers", id] });
-    },
+    onSuccess: ({ periodSaved }) => afterProgramSave(periodSaved, "Program saved"),
     onError: (e: Error) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
 
   const uni = uniQ.data;
-  const activeOffers = useMemo(
-    () => (offersQ.data ?? []).filter((o) => o.status === "active").length,
-    [offersQ.data],
-  );
+  const intakesByProgram = useMemo(() => {
+    const map = new Map<string, OpsOffer[]>();
+    for (const offer of offersQ.data ?? []) {
+      const list = map.get(offer.program_id) ?? [];
+      list.push(offer);
+      map.set(offer.program_id, list);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.intake.localeCompare(b.intake));
+    return map;
+  }, [offersQ.data]);
 
   if (uniQ.isLoading) return <OpsLoading />;
   if (uniQ.isError) {
@@ -660,9 +608,6 @@ export default function OpsUniversityDetailPage() {
                   </span>
                 ) : null}
                 <span className="text-xs text-muted-foreground">
-                  Offers · {activeOffers}
-                </span>
-                <span className="text-xs text-muted-foreground">
                   Programs · {programsQ.data?.length ?? 0}
                 </span>
               </div>
@@ -672,9 +617,6 @@ export default function OpsUniversityDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={openAddProgram}>
               <Plus className="h-4 w-4" /> Program
-            </Button>
-            <Button variant="outline" size="sm" onClick={openAddOffer}>
-              <Plus className="h-4 w-4" /> Offer & scholarship
             </Button>
             <Button variant="outline" size="sm" onClick={openAddContact}>
               <Plus className="h-4 w-4" /> Contact
@@ -913,6 +855,9 @@ export default function OpsUniversityDetailPage() {
                       <Button size="sm" variant="outline" onClick={() => openEditProgram(p)}>
                         <Pencil className="h-3.5 w-3.5" /> Edit
                       </Button>
+                      <Button size="sm" variant="outline" onClick={() => openEditProgram(p, null)}>
+                        <Plus className="h-3.5 w-3.5" /> Intake
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -926,73 +871,38 @@ export default function OpsUniversityDetailPage() {
                       </Button>
                     </>
                   }
-                />
-              ))}
-            </div>
-          )}
-        </OpsSection>
-      )}
-
-      {tab === "offers" && (
-        <OpsSection
-          title="Offers & scholarships"
-          action={
-            <Button size="sm" onClick={openAddOffer}>
-              <Plus className="h-4 w-4" /> Add offer
-            </Button>
-          }
-        >
-          {(offersQ.data ?? []).length === 0 ? (
-            <OpsEmptyState
-              title="No offers"
-              action={<Button onClick={openAddOffer}>Add</Button>}
-            />
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {(offersQ.data ?? []).map((o) => (
-                <OpsOfferCard
-                  key={o.id}
-                  programName={o.program?.name}
-                  intake={o.intake}
-                  status={o.status}
-                  tuition={o.tuition}
-                  currency={o.currency}
-                  scholarship={o.scholarship_type ?? undefined}
-                  scholarshipNotes={o.scholarship_notes ?? undefined}
-                  deadline={o.deadline ?? undefined}
-                  infoSource={o.info_source}
-                  lastVerifiedAt={o.last_verified_at}
-                  sourceUrl={o.source_url}
-                  actions={
-                    <>
-                      {o.status !== "active" || !o.last_verified_at ? (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setVerifyOfferId(o.id);
-                            setVerifyOfferLabel(`${o.program?.name ?? "Program"} · ${o.intake}`);
-                          }}
+                >
+                  {(intakesByProgram.get(p.id) ?? []).length === 0 ? (
+                    <p className="text-xs text-amber-700">No intake or tuition yet — click Edit to add.</p>
+                  ) : (
+                    (intakesByProgram.get(p.id) ?? []).map((o) => {
+                      const fee = formatTuitionAmount(o.tuition, o.currency, o.tuition_period);
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => openEditProgram(p, o)}
+                          className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-black/[0.025] px-2.5 py-1.5 text-left text-xs hover:bg-black/[0.05]"
                         >
-                          Verify
-                        </Button>
-                      ) : null}
-                      <Button size="sm" variant="outline" onClick={() => openEditOffer(o)}>
-                        <Pencil className="h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                        onClick={() => {
-                          setDeleteOfferId(o.id);
-                          setDeleteOfferLabel(`${o.program?.name ?? "Program"} · ${o.intake}`);
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </Button>
-                    </>
-                  }
-                />
+                          <span className="font-medium text-foreground">{formatIntakeLabel(o.intake)}</span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="text-foreground">{fee ?? "Tuition not set"}</span>
+                          {o.deadline ? (
+                            <span className="text-muted-foreground">· Deadline {o.deadline}</span>
+                          ) : null}
+                          {o.scholarship_type ? (
+                            <span className="text-muted-foreground">· {o.scholarship_type}</span>
+                          ) : null}
+                          {!isFeeConfirmed(o) ? (
+                            <span className="ml-auto rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+                              Fee to confirm
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </OpsProgramCard>
               ))}
             </div>
           )}
@@ -1136,9 +1046,28 @@ export default function OpsUniversityDetailPage() {
       <OpsDialog
         open={programOpen}
         onClose={closeProgramDialog}
-        title={editingProgram ? "Edit program" : "Add program"}
+        title={
+          editingProgram
+            ? editingIntake
+              ? "Edit program"
+              : `Add intake · ${editingProgram.name}`
+            : "Add program"
+        }
+        description="Program details, then the intake with its tuition and deadline."
         footer={
           <>
+            {editingProgram && editingIntake ? (
+              <Button
+                variant="ghost"
+                className="mr-auto text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                onClick={() => {
+                  setDeleteOfferId(editingIntake.id);
+                  setDeleteOfferLabel(`${editingProgram.name} · ${formatIntakeLabel(editingIntake.intake)}`);
+                }}
+              >
+                Remove intake
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={closeProgramDialog}>Cancel</Button>
             <Button
               disabled={
@@ -1232,6 +1161,122 @@ export default function OpsUniversityDetailPage() {
               className="min-h-[80px] rounded-xl"
             />
           </div>
+          <div className="space-y-3 rounded-xl border border-brand/20 bg-brand/[0.04] px-3 py-3">
+            <p className="text-xs font-semibold text-brand">Intake & tuition</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Intake</label>
+                <Select value={intake} onValueChange={setIntake}>
+                  <SelectTrigger className="rounded-xl bg-white">
+                    <SelectValue placeholder="Intake" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PINNED_INTAKES.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {formatIntakeLabel(value)}
+                      </SelectItem>
+                    ))}
+                    {intake && !(PINNED_INTAKES as readonly string[]).includes(intake) ? (
+                      <SelectItem value={intake}>{formatIntakeLabel(intake)}</SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Application deadline</label>
+                <DatePicker
+                  value={offerDeadline ? new Date(`${offerDeadline}T12:00:00`) : undefined}
+                  onChange={(date) =>
+                    setOfferDeadline(date instanceof Date ? format(date, "yyyy-MM-dd") : "")
+                  }
+                  inputValue={offerDeadline}
+                  onTextChange={setOfferDeadline}
+                  placeholder="Pick deadline"
+                  className="[&_input]:rounded-xl [&_input]:bg-white [&_button]:rounded-xl"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Tuition (CNY)</label>
+                <Input
+                  inputMode="numeric"
+                  placeholder="e.g. 26000"
+                  value={tuition}
+                  onChange={(e) => setTuition(e.target.value)}
+                  className="rounded-xl bg-white"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Tuition is</label>
+                <Select value={tuitionPeriod} onValueChange={(v) => setTuitionPeriod(v as TuitionPeriod)}>
+                  <SelectTrigger className="rounded-xl bg-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TUITION_PERIOD_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Scholarship</label>
+                <Select
+                  value={scholarshipType || "__none__"}
+                  onValueChange={(v) => setScholarshipType(v === "__none__" ? "" : v)}
+                >
+                  <SelectTrigger className="rounded-xl bg-white">
+                    <SelectValue placeholder="None" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SCHOLARSHIP_TYPE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value || "__none__"} value={opt.value || "__none__"}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Source</label>
+                <Input
+                  placeholder="e.g. Official PDF, IO email"
+                  value={infoSource}
+                  onChange={(e) => setInfoSource(e.target.value)}
+                  className="rounded-xl bg-white"
+                />
+              </div>
+            </div>
+            {scholarshipType ? (
+              <Textarea
+                placeholder="Scholarship notes, e.g. merit-based; covers tuition + dorm"
+                value={scholarshipNotes}
+                onChange={(e) => setScholarshipNotes(e.target.value)}
+                className="min-h-[60px] rounded-xl bg-white"
+              />
+            ) : null}
+            <Input
+              placeholder="Source link (optional)"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              className="rounded-xl bg-white"
+            />
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--brand))]"
+                checked={feeConfirmed}
+                onChange={(e) => setFeeConfirmed(e.target.checked)}
+              />
+              <span>
+                <span className="font-medium">Fee confirmed</span>
+                <span className="block text-xs text-muted-foreground">
+                  Untick if the tuition or deadline still needs checking with the university. Internal only.
+                </span>
+              </span>
+            </label>
+          </div>
           {editingProgram ? (
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">Status</label>
@@ -1249,152 +1294,6 @@ export default function OpsUniversityDetailPage() {
               </Select>
             </div>
           ) : null}
-        </div>
-      </OpsDialog>
-
-      <OpsDialog
-        open={offerOpen}
-        onClose={closeOfferDialog}
-        title={editingOffer ? "Edit offer & scholarship" : "Add offer & scholarship"}
-        description="Link a program + intake to tuition and scholarship (50%, 100%, full, etc.)."
-        footer={
-          <>
-            <Button variant="outline" onClick={closeOfferDialog}>Cancel</Button>
-            <Button
-              disabled={
-                !offerProgramId ||
-                !intake ||
-                offerMutation.isPending ||
-                updateOfferMutation.isPending
-              }
-              onClick={() =>
-                editingOffer ? updateOfferMutation.mutate() : offerMutation.mutate()
-              }
-            >
-              {editingOffer ? "Save" : "Add"}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {editingOffer ? (
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Program</label>
-              <p className="rounded-xl border border-black/[0.06] bg-black/[0.02] px-3 py-2 text-sm">
-                {(programsQ.data ?? []).find((p) => p.id === offerProgramId)?.name ?? "Program"}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Program</label>
-              <Select value={offerProgramId} onValueChange={setOfferProgramId}>
-                <SelectTrigger className="rounded-xl">
-                  <SelectValue placeholder="Program" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(programsQ.data ?? []).map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Intake</label>
-            <Select value={intake} onValueChange={setIntake}>
-              <SelectTrigger className="rounded-xl">
-                <SelectValue placeholder="Intake" />
-              </SelectTrigger>
-              <SelectContent>
-                {PINNED_INTAKES.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {formatIntakeLabel(value)}
-                  </SelectItem>
-                ))}
-                {intake && !(PINNED_INTAKES as readonly string[]).includes(intake) ? (
-                  <SelectItem value={intake}>{formatIntakeLabel(intake)}</SelectItem>
-                ) : null}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="rounded-xl border border-brand/20 bg-brand/[0.04] px-3 py-2.5 space-y-3">
-            <p className="text-xs font-medium text-brand">Scholarship (optional)</p>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Type</label>
-              <Select
-                value={scholarshipType || "__none__"}
-                onValueChange={(v) => setScholarshipType(v === "__none__" ? "" : v)}
-              >
-                <SelectTrigger className="rounded-xl bg-white">
-                  <SelectValue placeholder="None" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SCHOLARSHIP_TYPE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value || "__none__"} value={opt.value || "__none__"}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Scholarship notes</label>
-              <Textarea
-                placeholder="e.g. Merit-based; covers tuition + dorm; HSK 5 required"
-                value={scholarshipNotes}
-                onChange={(e) => setScholarshipNotes(e.target.value)}
-                className="min-h-[72px] rounded-xl bg-white"
-              />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Tuition (¥)</label>
-            <Input
-              placeholder="Tuition ¥"
-              value={tuition}
-              onChange={(e) => setTuition(e.target.value)}
-              className="rounded-xl"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Deadline</label>
-            <DatePicker
-              value={offerDeadline ? new Date(`${offerDeadline}T12:00:00`) : undefined}
-              onChange={(date) =>
-                setOfferDeadline(date instanceof Date ? format(date, "yyyy-MM-dd") : "")
-              }
-              inputValue={offerDeadline}
-              onTextChange={setOfferDeadline}
-              placeholder="Pick deadline"
-              className="[&_input]:rounded-xl [&_button]:rounded-xl"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Status</label>
-            <Select value={offerStatus} onValueChange={(v) => setOfferStatus(v as OfferStatus)}>
-              <SelectTrigger className="rounded-xl">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {OFFER_STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {OFFER_LABELS[s]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Source</label>
-            <Input
-              placeholder="Source (e.g. Official PDF)"
-              value={infoSource}
-              onChange={(e) => setInfoSource(e.target.value)}
-              className="rounded-xl"
-            />
-          </div>
         </div>
       </OpsDialog>
 
@@ -1544,7 +1443,7 @@ export default function OpsUniversityDetailPage() {
         open={Boolean(deleteProgramId)}
         onClose={() => setDeleteProgramId(null)}
         title="Delete program?"
-        description={`Remove ${deleteProgramLabel}? Linked offers for this program will also be deleted.`}
+        description={`Remove ${deleteProgramLabel}? Its intakes and tuition will also be deleted.`}
         footer={
           <>
             <Button variant="outline" onClick={() => setDeleteProgramId(null)}>
@@ -1566,8 +1465,8 @@ export default function OpsUniversityDetailPage() {
       <OpsDialog
         open={Boolean(deleteOfferId)}
         onClose={() => setDeleteOfferId(null)}
-        title="Delete offer?"
-        description={`Remove ${deleteOfferLabel}? Linked student snapshots are preserved.`}
+        title="Remove intake?"
+        description={`Remove ${deleteOfferLabel}? Students who already received it keep their copy.`}
         footer={
           <>
             <Button variant="outline" onClick={() => setDeleteOfferId(null)}>
@@ -1602,16 +1501,7 @@ export default function OpsUniversityDetailPage() {
         }}
       />
 
-      <VerifyOfferDialog
-        open={Boolean(verifyOfferId)}
-        onClose={() => setVerifyOfferId(null)}
-        offerLabel={verifyOfferLabel}
-        loading={verifyMutation.isPending}
-        onConfirm={(input) => {
-          if (!verifyOfferId) return;
-          verifyMutation.mutate({ offerId: verifyOfferId, ...input });
-        }}
-      />
+
     </div>
   );
 }

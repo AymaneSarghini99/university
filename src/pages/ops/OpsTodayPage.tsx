@@ -60,14 +60,14 @@ export default function OpsTodayPage() {
           />
           <OpsAttentionItem
             count={stats.offersNeedingVerification}
-            label="Offers to verify"
-            to="/ops/offers?status=verifying"
+            label="Fees to confirm"
+            to="/ops/programs"
             tone="warning"
           />
           <OpsAttentionItem
             count={stats.offersExpiringSoon}
-            label="Offers expiring"
-            to="/ops/offers?status=active"
+            label="Deadlines coming up"
+            to="/ops/programs"
             tone="warning"
           />
         </div>
@@ -77,7 +77,7 @@ export default function OpsTodayPage() {
         <div className="grid gap-3 sm:grid-cols-3">
           <OpsMetricCard label="Universities" value={stats.totalUniversities} to="/ops/universities" />
           <OpsMetricCard label="Programs" value={stats.totalPrograms} to="/ops/programs" />
-          <OpsMetricCard label="Active Offers" value={stats.activeOffers} to="/ops/offers?status=active" />
+          <OpsMetricCard label="Open intakes" value={stats.activeOffers} to="/ops/programs" />
         </div>
       </OpsSection>
 
