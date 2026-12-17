@@ -15,6 +15,7 @@ import { OpsGlobalSearch } from "@/components/ops/OpsGlobalSearch";
 import { createBlankOpsUniversity } from "@/services/opsService";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { MyAvatar, useMyProfile } from "@/components/layout/MyAvatar";
 import { toast } from "@/hooks/use-toast";
 
 const primaryNavItems = [
@@ -105,8 +106,8 @@ export function OpsShell() {
     if (isCatalogActive) setCatalogOpen(true);
   }, [isCatalogActive]);
 
-  const userInitial = user?.email?.charAt(0).toUpperCase() ?? "S";
-  const userName = user?.email?.split("@")[0]?.replace(".", " ") ?? "Admin";
+  const myProfile = useMyProfile(user?.id);
+  const userName = myProfile.fullName ?? user?.email?.split("@")[0]?.replace(".", " ") ?? "Admin";
 
   const showNewUniversity =
     location.pathname.startsWith("/ops/universities") ||
@@ -214,9 +215,7 @@ export function OpsShell() {
 
               <div className="mt-3 rounded-xl border border-black/[0.05] bg-black/[0.02] p-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-dark text-[11px] font-semibold text-white">
-                    {userInitial}
-                  </div>
+                  <MyAvatar name={userName} photoUrl={myProfile.photoUrl} className="h-8 w-8 text-[11px]" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-medium capitalize leading-tight">{userName}</p>
                     <p className="truncate text-[10px] text-muted-foreground">{user?.email}</p>
@@ -262,9 +261,11 @@ export function OpsShell() {
                   >
                     <Bell className="h-4 w-4" />
                   </Button>
-                  <div className="hidden h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-brand to-brand-dark text-xs font-semibold text-white shadow-sm sm:flex">
-                    {userInitial}
-                  </div>
+                  <MyAvatar
+                    name={userName}
+                    photoUrl={myProfile.photoUrl}
+                    className="hidden h-9 w-9 text-xs shadow-sm sm:flex"
+                  />
                 </div>
               </div>
 
