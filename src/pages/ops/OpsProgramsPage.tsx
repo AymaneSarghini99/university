@@ -21,14 +21,15 @@ function IntakeLines({ program }: { program: RichProgram }) {
   const offers = program.offers ?? [];
   if (offers.length === 0) return <span className="text-amber-700">Not set</span>;
   return (
-    <div className="space-y-0.5">
+    <div className="space-y-1.5">
       {offers.map((o) => (
-        <p key={o.id} className="whitespace-nowrap">
-          <span className="text-foreground">{formatIntakeLabel(o.intake)}</span>
-          {" · "}
-          {formatTuitionAmount(o.tuition, o.currency, o.tuition_period) ?? "tuition not set"}
-          {!isFeeConfirmed(o) ? <span className="text-amber-700"> · fee to confirm</span> : null}
-        </p>
+        <div key={o.id} className="leading-snug">
+          <p className="font-medium text-foreground">{formatIntakeLabel(o.intake)}</p>
+          <p className="text-foreground/80">
+            {formatTuitionAmount(o.tuition, o.currency, o.tuition_period) ?? "Tuition not set"}
+          </p>
+          {!isFeeConfirmed(o) ? <p className="text-amber-700">Fee to confirm</p> : null}
+        </div>
       ))}
     </div>
   );
@@ -72,15 +73,18 @@ export default function OpsProgramsPage() {
       ) : (
         <>
           <div className="hidden overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-card md:block">
-            <table className="w-full text-left text-sm">
+            <table className="w-full table-fixed text-left text-sm">
+              <colgroup>
+                <col className="w-[40%]" />
+                <col className="w-[30%]" />
+                <col className="w-[30%]" />
+                <col className="w-24" />
+                <col className="w-20" />
+              </colgroup>
               <thead className="border-b border-black/[0.06] bg-black/[0.02] text-xs text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium">Program</th>
                   <th className="px-4 py-3 font-medium">University</th>
-                  <th className="px-4 py-3 font-medium">Location</th>
-                  <th className="px-4 py-3 font-medium">Degree</th>
-                  <th className="px-4 py-3 font-medium">Language</th>
-                  <th className="px-4 py-3 font-medium">Duration</th>
                   <th className="px-4 py-3 font-medium">Intake & tuition</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium text-right"> </th>
@@ -90,34 +94,33 @@ export default function OpsProgramsPage() {
                 {rows.map((p) => (
                   <tr
                     key={p.id}
-                    className="border-b border-black/[0.04] transition hover:bg-black/[0.015]"
+                    className="border-b border-black/[0.04] align-top transition hover:bg-black/[0.015]"
                   >
                     <td className="px-4 py-3.5">
                       <Link
                         to={`/ops/universities/${p.university_id}`}
-                        className="font-medium hover:text-brand"
+                        className="font-medium leading-snug hover:text-brand"
                       >
                         {p.name}
                       </Link>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {[p.degree_type, p.teaching_language, p.duration].filter(Boolean).join(" · ") ||
+                          "Details pending"}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5">
                       <Link
                         to={`/ops/universities/${p.university_id}`}
-                        className="text-muted-foreground hover:text-brand"
+                        className="leading-snug text-foreground/80 hover:text-brand"
                       >
                         {p.university ? universityDisplayName(p.university.name, p.university.short_name) : "—"}
                       </Link>
+                      {p.university ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {formatLocation([p.university.city, p.university.province])}
+                        </p>
+                      ) : null}
                     </td>
-                    <td className="px-4 py-3.5 text-muted-foreground">
-                      {p.university
-                        ? formatLocation([p.university.city, p.university.province, p.university.country])
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-3.5 text-muted-foreground">{cell(p.degree_type)}</td>
-                    <td className="px-4 py-3.5 text-muted-foreground">
-                      {cell(p.teaching_language)}
-                    </td>
-                    <td className="px-4 py-3.5 text-muted-foreground">{cell(p.duration)}</td>
                     <td className="px-4 py-3.5 text-xs text-muted-foreground">
                       <IntakeLines program={p} />
                     </td>
