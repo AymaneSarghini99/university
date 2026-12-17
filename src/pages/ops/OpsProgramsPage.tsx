@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { Filter, X } from "lucide-react";
+import { ChevronDown, Filter, SlidersHorizontal, X } from "lucide-react";
 import { fetchAllPrograms } from "@/services/opsService";
 import { OpsStatusPill } from "@/components/ops/OpsStatusBadge";
 import { OpsLoading } from "@/components/ops/OpsLayout";
@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { universityDisplayName } from "@/lib/universityName";
 import { formatIntakeLabel } from "@/lib/operatingCycle";
@@ -140,7 +141,7 @@ function FilterSelect({
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="z-[110]">
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.label}
@@ -266,20 +267,11 @@ export default function OpsProgramsPage() {
     );
   };
 
-  const controls = (fullWidth?: boolean) => (
+  const mainControls = (fullWidth?: boolean) => (
     <>
       <FilterSelect value={degree} onChange={(v) => setParam("degree", v)} options={options.degree} fullWidth={fullWidth} />
       <FilterSelect value={intake} onChange={(v) => setParam("intake", v)} options={options.intake} fullWidth={fullWidth} />
-      <FilterSelect value={language} onChange={(v) => setParam("language", v)} options={options.language} fullWidth={fullWidth} />
       <FilterSelect value={fee} onChange={(v) => setParam("fee", v)} options={FEE_OPTIONS} fullWidth={fullWidth} />
-      <FilterSelect value={city} onChange={(v) => setParam("city", v)} options={options.city} fullWidth={fullWidth} />
-      <FilterSelect
-        value={status}
-        onChange={(v) => setParam("status", v)}
-        options={STATUS_OPTIONS}
-        fullWidth={fullWidth}
-        className="min-w-[120px]"
-      />
       <FilterSelect
         value={sort}
         onChange={(v) => setParam("sort", v)}
@@ -289,6 +281,18 @@ export default function OpsProgramsPage() {
       />
     </>
   );
+
+  const moreControls = (
+    <>
+      <FilterSelect value={language} onChange={(v) => setParam("language", v)} options={options.language} fullWidth />
+      <FilterSelect value={city} onChange={(v) => setParam("city", v)} options={options.city} fullWidth />
+      <FilterSelect value={status} onChange={(v) => setParam("status", v)} options={STATUS_OPTIONS} fullWidth />
+    </>
+  );
+
+  const moreActiveCount = (["language", "city", "status"] as FilterKey[]).filter(
+    (key) => filter(key) !== FILTER_DEFAULTS[key],
+  ).length;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -320,11 +324,35 @@ export default function OpsProgramsPage() {
 
         {filtersOpen ? (
           <div className="flex flex-col gap-2 rounded-2xl border border-black/[0.06] bg-white p-3 md:hidden">
-            {controls(true)}
+            {mainControls(true)}
+            {moreControls}
           </div>
         ) : null}
 
-        <div className="hidden flex-wrap items-center gap-2 md:flex">{controls()}</div>
+        <div className="hidden flex-wrap items-center gap-2 md:flex">
+          {mainControls()}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 gap-1.5 border-gray-200 bg-white px-3 text-xs font-medium shadow-none"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                More filters
+                {moreActiveCount > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white">
+                    {moreActiveCount}
+                  </span>
+                ) : null}
+                <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64 space-y-2 rounded-xl p-3">
+              {moreControls}
+            </PopoverContent>
+          </Popover>
+        </div>
 
         {activeCount > 0 ? (
           <button
